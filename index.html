@@ -1075,6 +1075,7 @@ const GATE_CODES = [
   ,{ code: 'LONG-3K7A', name: 'Ethereal', on: true, admin: false, start: '', end: '' }
   ,{ code: 'LONG-W9TE', name: 'Effulgent', on: true, admin: false, start: '', end: '' }
   ,{ code: 'LONG-J4NM', name: 'Celine', on: true, admin: false, start: '', end: '' }
+  ,{ code: '1129-GL4M', name: 'Gleam', on: true, admin: false, start: '2026-11-29', end: '2026-12-02' }
 ];
 const ADMIN_PW = '200641';
 function gateDayDiff(a, b) {
@@ -2923,6 +2924,7 @@ function coverFiltered() {
 }
 
 function gateErrText(e) {
+  if (e === '短码不再给') return '这台设备已经用过 3 天码，短码不再重复给。续期请加微信 Dahexiangdongliule 找饼干。';
   if (e === '已过期') return '这个码已到期，需要续费才能继续使用。';
   if (e === '已停用') return '这个码已被停用，联系饼干处理。';
   if (e === '未开始') return '这个码还没到开始日期，到那天再来。';
@@ -3038,12 +3040,22 @@ function trialActive() { return !GATE.code && trialDaysLeft() >= 1; }
 function trialBarHTML() {
   if (!GATE.code) return '';
   const c = gateAllCodes().find(x => x.code.toUpperCase() === GATE.code.toUpperCase());
-  if (!c || !/^试用/.test(c.name || '') || !c.end) return '';
+  if (!c || c.admin || !c.end) return '';
   const left = Math.round((new Date(c.end + 'T00:00:00') - new Date(todayStr() + 'T00:00:00')) / 86400000) + 1;
   if (left < 1) return '';
-  return `<div style="margin-top:12px;background:#eef5fd;border:1px solid #dbe8f6;border-radius:11px;padding:10px 13px">
-      <div style="font-size:12.5px;color:#2f6fb2;font-weight:600">免费试用中 · 还剩 ${left} 天</div>
-      <div style="font-size:11px;color:#8ba0b5;margin-top:3px">到 ${esc(c.end)} 为止免费用，之后需要专属码</div>
+  const isTrial = /^试用/.test(c.name || '');
+  if (!isTrial && left > 3) return '';
+  const soon = left <= 1;
+  const bg = soon ? '#fdf0ec' : '#eef5fd';
+  const bd = soon ? '#f3d6cc' : '#dbe8f6';
+  const fg = soon ? '#c4553f' : '#2f6fb2';
+  const title = isTrial
+    ? (soon ? '试用最后一天 · 明天需要专属码' : `免费试用中 · 还剩 ${left} 天`)
+    : (soon ? '今天是最后一天' : `还剩 ${left} 天`);
+  const sub = isTrial && !soon ? `到 ${esc(c.end)} 为止免费用` : (soon ? '明天起需要续费，加微信说一声就行' : `到 ${esc(c.end)} 为止`);
+  return `<div style="margin-top:12px;background:${bg};border:1px solid ${bd};border-radius:11px;padding:10px 13px">
+      <div style="font-size:12.5px;color:${fg};font-weight:600">${title}</div>
+      <div style="font-size:11px;color:#8ba0b5;margin-top:3px">${sub}</div>
     </div>`;
 }
 function trialPriceHTML() {
@@ -3146,8 +3158,10 @@ function viewGateCodes() {
   <div class="card" style="padding:6px 14px 10px" id="gateList">${gateListHTML()}</div>
   <button class="btn primary block" data-act="gateNewAsk" style="margin-top:14px">＋ 新增使用者</button>
   <div class="modal-actions" style="margin-top:16px">
+    <button class="btn" data-act="gateResetLocal" style="flex:1">清本机用码记录</button>
     <button class="btn" data-act="gateLogout" style="flex:1;color:var(--red);border-color:#eccfca">退出这台设备</button>
   </div>
+  <div class="paper-hint" style="margin-top:10px">「清本机用码记录」：这台设备只要用过 3 天码，之后短码就进不来了。要给老客户放行，先点这个清掉记录，再让他输新码。</div>
   <div class="paper-hint" style="margin-top:14px">这里改的名单只在你手机上生效。要让别人的页面也认这些码，把名单发给我更新上线。</div>
   `;
 }
@@ -4337,7 +4351,16 @@ document.addEventListener('click', e => {
       S.gateErr = r ? (r.__fail ? r.__fail.label : '') : '码不对';
       if (!r || r.__fail) { render(); break; }
       const c = r;
-      if (!c.admin) { try { if (!localStorage.getItem('quiz_trial_at')) localStorage.setItem('quiz_trial_used', todayStr()); } catch (e) {} }
+      if (!c.admin) {
+        let used = '';
+        try { used = localStorage.getItem('quiz_trial_used') || ''; } catch (e) {}
+        const span = (c.start && c.end) ? gateDayDiff(c.start, c.end) + 1 : 99999;
+        if (used && span <= 3) {
+          S.gateErr = '短码不再给';
+          render(); break;
+        }
+        try { if (!localStorage.getItem('quiz_trial_at')) localStorage.setItem('quiz_trial_used', todayStr()); } catch (e) {}
+      }
       gateSave({ code: c.code, name: c.name || '', at: Date.now() });
       S.gateErr = '';
       S.view = 'home'; S.modal = null; render();
@@ -4371,6 +4394,10 @@ document.addEventListener('click', e => {
       const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
       try { document.execCommand('copy'); } catch (e) {}
       ta.remove(); toast('微信号已复制：' + t); break;
+    }
+    case 'gateResetLocal': {
+      try { localStorage.removeItem('quiz_trial_used'); localStorage.removeItem('quiz_trial_at'); } catch (e) {}
+      toast('已清掉本机的用码/试用记录，现在可以重新输 3 天码'); render(); break;
     }
     case 'gateBack': S.view = GATE.code ? 'home' : 'trial'; S.modal = null; render(); break;
     case 'gateToggle': {
