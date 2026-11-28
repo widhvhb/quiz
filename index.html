@@ -3062,8 +3062,13 @@ function trialPriceHTML() {
 function viewTrial() {
   const ti = trialInfo();
   const claimed = localStorage.getItem('quiz_trial_at') || '';
+  let usedCode = '';
+  try { usedCode = localStorage.getItem('quiz_trial_used') || ''; } catch (e) {}
   let body = '';
-  if (claimed) {
+  if (!claimed && usedCode) {
+    body = `<div style="font-size:15px;font-weight:700;color:#b8832f">这台设备已经用过专属码了</div>
+      <p style="font-size:12.5px;color:#7b8fa3;line-height:1.8;margin-top:8px">免费试用只提供给第一次打开的新设备。继续使用需要开通，加微信 Dahexiangdongliule 联系饼干。</p>`;
+  } else if (claimed) {
     body = `<div style="font-size:15px;font-weight:700;color:#b8832f">这台设备已经领过了</div>
       <p style="font-size:12.5px;color:#7b8fa3;line-height:1.8;margin-top:8px">领取日期 ${esc(claimed)}。每台设备限领一次，继续使用需要专属码，加微信 Dahexiangdongliule 联系饼干。</p>`;
   } else {
@@ -4337,6 +4342,7 @@ document.addEventListener('click', e => {
       S.gateErr = r ? (r.__fail ? r.__fail.label : '') : '码不对';
       if (!r || r.__fail) { render(); break; }
       const c = r;
+      if (!c.admin) { try { if (!localStorage.getItem('quiz_trial_at')) localStorage.setItem('quiz_trial_used', todayStr()); } catch (e) {} }
       gateSave({ code: c.code, name: c.name || '', at: Date.now() });
       S.gateErr = '';
       S.view = 'home'; S.modal = null; render();
@@ -4351,7 +4357,7 @@ document.addEventListener('click', e => {
     case 'trialToggle': S.trialInput = !S.trialInput; S.gateErr = ''; render(); break;
     case 'trialClaim': {
       const t = todayStr();
-      if (!localStorage.getItem('quiz_trial_at')) {
+      if (!localStorage.getItem('quiz_trial_at') && !localStorage.getItem('quiz_trial_used')) {
         const code = gateSysCode(t);
         const name = '试用 · ' + t.slice(5);
         const item = { code, name, on: true, admin: false, start: t, end: addDays(t, 2) };
@@ -4361,7 +4367,7 @@ document.addEventListener('click', e => {
         S.view = 'home'; S.gateErr = ''; S.page = 'home';
         render();
         toast('领取成功，3 天试用从现在开始');
-      } else { render(); }
+      } else { S.trialInput = false; render(); }
       break;
     }
     case 'copyWx': {
