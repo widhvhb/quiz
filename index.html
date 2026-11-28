@@ -3037,27 +3037,7 @@ function trialDaysLeft() {
   return 3 - d;
 }
 function trialActive() { return !GATE.code && trialDaysLeft() >= 1; }
-function trialBarHTML() {
-  if (!GATE.code) return '';
-  const c = gateAllCodes().find(x => x.code.toUpperCase() === GATE.code.toUpperCase());
-  if (!c || c.admin || !c.end) return '';
-  const left = Math.round((new Date(c.end + 'T00:00:00') - new Date(todayStr() + 'T00:00:00')) / 86400000) + 1;
-  if (left < 1) return '';
-  const isTrial = /^试用/.test(c.name || '');
-  if (!isTrial && left > 3) return '';
-  const soon = left <= 1;
-  const bg = soon ? '#fdf0ec' : '#eef5fd';
-  const bd = soon ? '#f3d6cc' : '#dbe8f6';
-  const fg = soon ? '#c4553f' : '#2f6fb2';
-  const title = isTrial
-    ? (soon ? '试用最后一天 · 明天需要专属码' : `免费试用中 · 还剩 ${left} 天`)
-    : (soon ? '今天是最后一天' : `还剩 ${left} 天`);
-  const sub = isTrial && !soon ? `到 ${esc(c.end)} 为止免费用` : (soon ? '明天起需要续费，加微信说一声就行' : `到 ${esc(c.end)} 为止`);
-  return `<div style="margin-top:12px;background:${bg};border:1px solid ${bd};border-radius:11px;padding:10px 13px">
-      <div style="font-size:12.5px;color:${fg};font-weight:600">${title}</div>
-      <div style="font-size:11px;color:#8ba0b5;margin-top:3px">${sub}</div>
-    </div>`;
-}
+function trialBarHTML() { return ''; }
 function trialPriceHTML() {
   return `<div style="margin-top:14px;border:1px solid #e6edf4;border-radius:11px;padding:11px 13px">
       <div style="display:flex;align-items:baseline;justify-content:space-between;gap:10px">
