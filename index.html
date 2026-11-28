@@ -1038,6 +1038,7 @@ let S = {
 const GATE_CODES = [
   { code: '200641', name: 'volcano', on: true, admin: true, start: '', end: '' },
   { code: '1126-IPEL', name: '河西第一彪客', on: true, admin: false, start: '2026-11-26', end: '2026-11-28' }
+  ,{ code: '1129-MNDI', name: 'Protagonista Mundi', on: true, admin: false, start: '2026-11-29', end: '2026-12-01' }
 ];
 const ADMIN_PW = '200641';
 function gateDayDiff(a, b) {
@@ -1217,7 +1218,7 @@ function viewHome() {
   </header>
 
   <button class="searchbar" data-act="goSearch">
-    ${ICON.search}<span>搜题目关键词，或按日期找做过的题</span>
+    ${ICON.search}<span>搜章节 / 题库文件，也能搜题干关键词</span>
   </button>
   ${resumeBanner()}
 
@@ -1989,11 +1990,11 @@ function viewSearch() {
     <h2>搜索</h2>
   </div>
   <div class="tabs">
-    <button class="${S.searchTab === 'kw' ? 'on' : ''}" data-act="searchTab" data-t="kw">关键词找题</button>
+    <button class="${S.searchTab === 'kw' ? 'on' : ''}" data-act="searchTab" data-t="kw">找章节 / 文件</button>
     <button class="${S.searchTab === 'date' ? 'on' : ''}" data-act="searchTab" data-t="date">按日期找</button>
   </div>
   ${S.searchTab === 'kw'
-    ? `<div class="search-wrap"><input class="input" id="kw" placeholder="搜题干、选项、解析里的词…" value="${esc(S.keyword)}" /><span class="si">${ICON.search}</span></div>`
+    ? `<div class="search-wrap"><input class="input" id="kw" placeholder="搜科目、章节或题库文件名…" value="${esc(S.keyword)}" /><span class="si">${ICON.search}</span></div>`
     : `<div class="field"><input class="input" type="date" id="datePick" value="${esc(S.date)}" /></div>`}
   <div id="searchResults">${searchResultsHTML()}</div>
   `;
@@ -2002,23 +2003,47 @@ function viewSearch() {
 function searchResultsHTML() {
   if (S.searchTab === 'date') return dateResults();
   const kw = (S.keyword || '').trim();
-  if (!kw) return `<div class="empty" style="padding:36px 10px"><p>输入一个词，比如“肝素”“平台期”</p></div>`;
+  if (!kw) return `<div class="empty" style="padding:36px 10px"><p>输入科目、章节/文件名字或多个词，比如“遗传 学习通”</p></div>`;
   const low = kw.toLowerCase();
+  const terms = low.split(/[\s，,、]+/).filter(Boolean);
+  const has = hay => terms.every(t => hay.indexOf(t) > -1);
+
+  const chHits = [];
+  DB.courses.forEach(c => c.chapters.forEach(ch => {
+    if (has((c.name + ' ' + (ch.folder || '') + ' ' + ch.name).toLowerCase())) chHits.push({ c, ch });
+  }));
+
   const hits = [];
   DB.courses.forEach(c => c.chapters.forEach(ch => ch.questions.forEach(q => {
-    const hay = (q.q + ' ' + q.options.map(o => o.t).join(' ') + ' ' + q.exp).toLowerCase();
-    if (hay.indexOf(low) > -1) hits.push({ q, c, ch });
+    const hay = (q.q + ' ' + q.options.map(o => o.t).join(' ') + ' ' + (q.exp || '')).toLowerCase();
+    if (has(hay)) hits.push({ q, c, ch });
   })));
-  if (!hits.length) return `<div class="empty" style="padding:36px 10px"><p>没有找到含“${esc(kw)}”的题</p></div>`;
-  return `<div class="crumb" style="margin-bottom:10px">共 ${hits.length} 道相关题目</div>
+
+  if (!chHits.length && !hits.length) return `<div class="empty" style="padding:36px 10px"><p>没有找到“${esc(kw)}”相关的章节或题目</p></div>`;
+
+  const chBlock = chHits.length ? `<div class="h2-sub">章节 / 题库文件 <span class="n">${chHits.length}</span></div>
+  ${chHits.slice(0, 20).map(h => {
+    const n = h.ch.questions.length, wrongN = h.ch.questions.filter(q => q.st.wrong > 0).length, done = h.ch.questions.filter(q => q.st.right + q.st.wrong > 0).length;
+    return `<button class="chapter-row" data-act="openChapter" data-id="${h.ch.id}">
+      <div class="ch-main">
+        <div class="ch-name">${esc(h.ch.name)}</div>
+        <div class="ch-sub">${esc(h.c.name)} · ${n} 题${done ? ' · 做过 ' + done : ''}${wrongN ? ' · 错 ' + wrongN : ''}</div>
+      </div>
+      <span class="cr-arrow">›</span>
+    </button>`;
+  }).join('')}` : '';
+
+  const qBlock = (!chHits.length && hits.length) ? `<div class="h2-sub">题目 <span class="n">${hits.length}</span></div>
   ${hits.slice(0, 60).map(h => {
-    const inExp = h.q.exp.toLowerCase().indexOf(low) > -1 && h.q.q.toLowerCase().indexOf(low) === -1;
+    const inExp = (h.q.exp || '').toLowerCase().indexOf(terms[0]) > -1 && h.q.q.toLowerCase().indexOf(terms[0]) === -1;
     return `<button class="sr-item" data-act="openQ" data-qid="${h.q.id}">
       <div class="sr-crumb"><span class="tag ${qClass(h.q)}">${qLabel(h.q)}</span><span>${esc(h.c.name)}</span><span>›</span><span>${esc(h.ch.name)}</span></div>
-      <div class="sr-stem">${hl(h.q.q, kw)}</div>
-      ${inExp ? `<div class="sr-exp">解析：${hl(h.q.exp, kw)}</div>` : ''}
+      <div class="sr-stem">${hl(h.q.q, terms[0])}</div>
+      ${inExp ? `<div class="sr-exp">解析：${hl(h.q.exp, terms[0])}</div>` : ''}
     </button>`;
-  }).join('')}`;
+  }).join('')}` : '';
+
+  return chBlock + qBlock;
 }
 
 function dateResults() {
