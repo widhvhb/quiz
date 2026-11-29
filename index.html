@@ -670,6 +670,7 @@ function normalizeText(input) {
 function expandLine(line) {
   let out = line;
   out = out.replace(/([ \t。；;，,？?：:])([A-H])\s*([.、)．])\s*/g, (m, p, l, d) => p + '\n' + l + d + ' ');
+  out = out.replace(/([^\sA-Za-z0-9])([A-H])\s*([.、)．])(?=\s|$)/g, (m, p, l, d) => p + '\n' + l + d + ' ');
   out = out.replace(/([ \t。；;])((?:答案解析|解析|详解|分析))\s*[:：]?\s*/g, (m, p, k) => p + '\n' + k + ':');
   out = out.replace(/([ \t。；;])((?:正确答案|参考答案|答案|答))(?![题案析分])\s*[:：]?\s*/g, (m, p, k) => p + '\n' + k + ':');
   return out.split('\n');
@@ -677,7 +678,7 @@ function expandLine(line) {
 
 function extractAnswer(rest, options) {
   const t = String(rest || '').trim();
-  const m = t.match(/^[A-H](?:\s*[、,，\/]?\s*[A-H]){0,3}/i);
+  const m = t.match(/^[A-H](?:\s*[、,，\/]?\s*[A-H]){0,5}/i);
   if (m) return m[0].toUpperCase().replace(/[^A-H]/g, '');
   if (/^[√✓对]/.test(t) || /\b正确\b/.test(t)) {
     const o = options.find(x => /正确|对|是|√/.test(x.t));
@@ -713,7 +714,7 @@ function parseQuestions(text) {
   let sectionName = '';
 
   const reOpt = /^([A-H])\s*[.、)．:：,，]\s*(.*)$/;
-  const reAns = /^(?:【|\[)?(?:正确答案|参考答案|答案|答)(?:】|\])?\s*[:：]?\s*(.*)$/;
+  const reAns = /^(?:【|\[)?(?:正确答案|参考答案|答案|答)(?![案解析])(?:】|\])?\s*[:：]?\s*(.*)$/;
   const reExp = /^(?:【|\[)?(?:答案解析|解析|详解|分析|解答|参考答案)(?:】|\])?\s*[:：]?\s*(.*)$/;
   const reQ = /^(?:第\s*)?(\d+)\s*(?:题)?\s*[.、)．,：:]\s*(.*)$/;
   const reQ2 = /^[（(]\s*(\d+)\s*[)）]\s*(.*)$/;
@@ -736,14 +737,32 @@ function parseQuestions(text) {
     let st = stem || '';
     const mm = st.match(/^(单选题?|多选题?|不定项选择题?|判断(?:题)?|简答(?:题)?|名词解释|论述题?|问答题?)\s*[:：]\s*(.*)$/);
     if (mm) { sectionType = mapType(mm[1]); st = mm[2].trim(); }
+    const pre = st.match(/^[（(【\[]\s*(单选题?|多选题?|不定项选择题?|判断(?:题)?|简答(?:题)?|名词解释|论述题?|问答题?)\s*[，,、]?\s*[\d.]*\s*分?\s*[，,]?\s*[)）】\]]\s*(.*)$/);
+    if (pre) { sectionType = mapType(pre[1]); st = (pre[2] || '').trim(); }
     cur = { q: st, options: [], answer: '', exp: '', answerRaw: '', typeHint: sectionType, name: sectionName };
     QUESTIONS.push(cur);
     mode = 'q';
   }
 
-  for (let raw of lines) {
+  for (let li = 0; li < lines.length; li++) {
+    let raw = lines[li];
     let line = raw;
     if (!line) continue;
+
+    // “难度/分值/知识点/考点”这类元信息，跳过它自己和紧跟的短数值
+    if (/^(?:难度|分值|难易度|知识点|考点|课标|来源|出处|标签|题型分值)\s*[:：]?\s*(.*)$/.test(line)) {
+      mode = 'meta';
+      continue;
+    }
+    if (mode === 'meta') {
+      if (/^[0-9.]+$/.test(line) || /^[0-9.]+\s*[（(][高中低易难]*[）)]$/.test(line) || line.length <= 3) continue;
+      mode = 'q';
+    }
+    // “答案：”后面空着时，下一行的字母就是答案
+    if (mode === 'a' && cur && !cur.answer) {
+      const am = line.match(/^([A-H])(?:\s*[、,，\/]?\s*[A-H]){0,5}$/i);
+      if (am) { cur.answer = am[1].toUpperCase().replace(/[^A-H]/g, ''); cur.answerRaw = ''; continue; }
+    }
 
     let stripped = line.replace(/^[一二三四五六七八九十]+\s*[、.．]\s*/, '').trim();
     const tm = stripped.match(reTypeHead);
@@ -786,8 +805,15 @@ function parseQuestions(text) {
       if (mode === 'exp' && cur && (cur.answer || cur.answerRaw)) { cur.exp += (cur.exp ? '\n' : '') + line; continue; }
       if (!cur) newQ('');
       let rest = m[1].trim();
+      // “答案：”换行后另起一行写答案的情况，直接读下一行
+      if (!rest) {
+        let nx = li + 1;
+        while (nx < lines.length && !lines[nx]) nx++;
+        const nl = (lines[nx] || '').trim();
+        if (/^[A-H](?:[\s,，、\/]*[A-H]){0,5}$/i.test(nl)) { rest = nl; li = nx; }
+      }
       const ans = extractAnswer(rest, cur.options);
-      cur.answer = ans.slice(0, 4);
+      cur.answer = ans.slice(0, 6);
       cur.answerRaw = ans ? '' : rest;
       mode = 'a';
       const idx = rest.search(/(?:答案解析|解析|详解|分析)\s*[:：]/);
@@ -847,7 +873,7 @@ function parseQuestions(text) {
       name: q.name || '',
       type,
       options: type === 'short' ? [] : opts,
-      answer: type === 'short' ? '' : q.answer.slice(0, type === 'multi' ? 4 : 1),
+      answer: type === 'short' ? '' : q.answer.slice(0, type === 'multi' ? 6 : 1),
       exp
     };
   }).filter(q => q.q && (q.type === 'short' || q.options.length >= 2));
@@ -1963,9 +1989,14 @@ function viewResult() {
 }
 
 /* ---------- 错题本 / 做过的题 ---------- */
-function bookList() {
-  const tab = S.bookTab || 'wrong';
-  const cid = S.bookCourse || '';
+function stemKey(s) {
+  return String(s || '').toLowerCase()
+    .replace(/[\s\u3000]+/g, '')
+    .replace(/^[0-9]+[.、．)）]?/, '')
+    .replace(/[，。、；：？！""''“”‘’（）()【】《》〈〉,.;:?!"'\[\]<>—–\-_…·~`]/g, '');
+}
+
+function bookListBase(tab, cid) {
   const items = [];
   DB.courses.forEach(c => {
     if (cid && c.id !== cid) return;
@@ -1976,15 +2007,78 @@ function bookList() {
       if (keep) items.push({ q, c, ch });
     }));
   });
+  return items;
+}
+
+function bookKeyOf(it) { return stemKey(it.q.q) + '|' + String(it.q.answer || ''); }
+
+function bookDupMap(base) {
+  const m = {};
+  base.forEach(it => { const k = bookKeyOf(it); m[k] = (m[k] || 0) + 1; });
+  return m;
+}
+
+function bookList() {
+  const tab = S.bookTab || 'wrong';
+  const base = bookListBase(tab, S.bookCourse || '');
+  const skip = S.bookSkip || [];
+  let items = base.filter(it => skip.indexOf(it.q.id) < 0);
+  if (S.bookDedupe) {
+    const seen = {};
+    items = items.filter(it => { const k = bookKeyOf(it); if (seen[k]) return false; seen[k] = 1; return true; });
+  }
   items.sort((a, b) => ((b.q.st || {}).wrong || 0) - ((a.q.st || {}).wrong || 0));
   return items;
 }
 
+function qitemHTML(it, dupN, skipped) {
+  const q = it.q, c = it.c, ch = it.ch;
+  return `<div class="qitem" data-act="openQ" data-qid="${q.id}" data-favq="${q.id}" ${skipped ? 'style="opacity:.45"' : ''}>
+      <div class="qi-top">
+        <span class="tag ${qClass(q)}">${qLabel(q)}</span>
+        ${q.fav ? '<span class="tag fav">★</span>' : ''}
+        ${q.issue ? '<span class="tag issue">反馈</span>' : ''}
+        ${dupN > 1 ? `<span class="tag" style="background:#fdf3e4;color:#b8832f" data-act="skipQ" data-id="${q.id}">重复 ×${dupN} · ${skipped ? '恢复' : '去掉'}</span>` : ''}
+        <span class="qi-stat">${(q.st || {}).right || 0} 对 · ${(q.st || {}).wrong || 0} 错</span>
+        ${q.type !== 'short' && (q.st || {}).picked && ((q.st || {}).wrong || 0) > 0 ? `<span class="tag pick">上次选 ${esc(q.st.picked)}</span>` : ''}
+      </div>
+      <div class="qi-stem">${esc(q.q)}</div>
+      ${q.issue ? `<div class="qi-note">反馈：${issueLabels(q.issue)}${q.issue.note ? ' · ' + esc(q.issue.note) : ''}</div>` : ''}
+      <div class="crumb" style="margin:7px 0 0;font-size:11px">${esc(c.name)} › ${esc(ch.name)}</div>
+    </div>`;
+}
+
 function viewBook() {
   const tab = S.bookTab || 'wrong';
+  const base = bookListBase(tab, S.bookCourse || '');
+  const dup = bookDupMap(base);
+  const skip = S.bookSkip || [];
   const items = bookList();
   const title = tab === 'wrong' ? '错题本' : tab === 'right' ? '做对过的题' : tab === 'fav' ? '收藏的题' : tab === 'issue' ? '反馈的题' : '做过的题';
   const filterCourses = DB.courses.filter(c => c.chapters.some(ch => ch.questions.length));
+  const groupMode = S.bookGroup !== 'flat';
+  const groups = [];
+  if (groupMode) {
+    const gm = {};
+    items.forEach(it => { const k = it.c.id + '::' + it.ch.id; (gm[k] = gm[k] || { c: it.c, ch: it.ch, items: [] }).items.push(it); });
+    Object.keys(gm).forEach(k => groups.push(gm[k]));
+  }
+  const dupCount = Object.keys(dup).filter(k => dup[k] > 1).length;
+
+  const listBlock = groupMode
+    ? (groups.length ? groups.map(g => `<div class="card" style="padding:4px 14px 10px;margin-bottom:12px">
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:12px 0 10px">
+          <div style="min-width:0">
+            <div style="font-size:14px;font-weight:700;color:#22384d;line-height:1.4">${esc(g.ch.name)}</div>
+            <div style="font-size:11px;color:#8ba0b5;margin-top:3px">${esc(g.c.name)} · ${g.items.length} 题</div>
+          </div>
+          <button class="btn small primary" data-act="practiceGroup" data-c="${g.c.id}" data-ch="${g.ch.id}">练这一章</button>
+        </div>
+        ${g.items.map(it => qitemHTML(it, dup[bookKeyOf(it)] || 1, false)).join('')}
+      </div>`).join('')
+      : `<div class="empty" style="padding:40px 12px"><h3>这里没有题</h3><button class="btn small" data-act="bookGroup" data-g="flat">看单列</button></div>`)
+    : (items.length ? `<div class="qlist">${items.map(it => qitemHTML(it, dup[bookKeyOf(it)] || 1, false)).join('')}</div>` : '');
+
   return `
   <div class="topbar">
     <button class="icon-btn" data-act="go" data-view="home">←</button>
@@ -2001,23 +2095,15 @@ function viewBook() {
     <button class="fchip ${!S.bookCourse ? 'on' : ''}" data-act="bookCourse" data-id="">全部科目</button>
     ${filterCourses.map(c => `<button class="fchip ${S.bookCourse === c.id ? 'on' : ''}" data-act="bookCourse" data-id="${c.id}">${esc(c.name)}</button>`).join('')}
   </div>` : ''}
-  <div class="stat-line" style="margin:0 0 12px">${items.length} 道题${tab === 'wrong' ? ' · 按错得多的排前面' : tab === 'fav' ? ' · 长按题目卡片可收藏/取消' : tab === 'issue' ? ' · 点进去改好就能划掉' : ''}</div>
-  ${items.length ? `<div class="qlist">
-    ${items.map(({ q, c, ch }) => `<div class="qitem" data-act="openQ" data-qid="${q.id}" data-favq="${q.id}">
-      <div class="qi-top">
-        <span class="tag ${qClass(q)}">${qLabel(q)}</span>
-        ${q.fav ? '<span class="tag fav">★</span>' : ''}
-        ${q.issue ? '<span class="tag issue">反馈</span>' : ''}
-        <span class="qi-stat">${(q.st || {}).right || 0} 对 · ${(q.st || {}).wrong || 0} 错</span>
-        ${q.type !== 'short' && (q.st || {}).picked && ((q.st || {}).wrong || 0) > 0 ? `<span class="tag pick">上次选 ${esc(q.st.picked)}</span>` : ''}
-      </div>
-      <div class="qi-stem">${esc(q.q)}</div>
-      ${q.issue ? `<div class="qi-note">反馈：${issueLabels(q.issue)}${q.issue.note ? ' · ' + esc(q.issue.note) : ''}</div>` : ''}
-      <div class="crumb" style="margin:7px 0 0;font-size:11px">${esc(c.name)} › ${esc(ch.name)}</div>
-    </div>`).join('')}
+  <div class="filters">
+    <button class="fchip ${groupMode ? 'on' : ''}" data-act="bookGroup" data-g="chapter">按章节</button>
+    <button class="fchip ${!groupMode ? 'on' : ''}" data-act="bookGroup" data-g="flat">单列</button>
+    <button class="fchip ${S.bookDedupe ? 'on' : ''}" data-act="bookDedupe">${S.bookDedupe ? '已隐藏重复' : '隐藏重复题'}${dupCount ? ' ' + dupCount : ''}</button>
+    ${skip.length ? `<button class="fchip" data-act="bookUnskip">恢复排除 ${skip.length} 题</button>` : ''}
   </div>
-  <div style="margin-top:16px"><button class="btn primary block" data-act="practiceBook">把这 ${items.length} 道题练一遍</button></div>`
-  : `<div class="empty" style="padding:44px 12px"><div class="ico">${ICON.check}</div><h3>${tab === 'wrong' ? '还没有错题' : tab === 'fav' ? '还没有收藏' : tab === 'issue' ? '还没有反馈' : '还没有记录'}</h3><p>${tab === 'wrong' ? '做错的题会自动收集到这里。' : tab === 'fav' ? '在题目列表里长按一道题，或进题目页点“☆ 收藏”。' : tab === 'issue' ? '做题时看到题有错，点题号旁边的“?”，选题目/选项/答案/解析。' : '做过题以后，这里会留下记录。'}</p><button class="btn small" data-act="go" data-view="home">回首页</button></div>`}
+  <div class="stat-line" style="margin:0 0 12px">${items.length} 道题${tab === 'wrong' ? ' · 错得多的排前面' : tab === 'fav' ? ' · 长按可收藏/取消' : tab === 'issue' ? ' · 点进去改好就能划掉' : ''}${dupCount ? ' · 有 ' + dupCount + ' 组重复' : ''}</div>
+  ${items.length || groupMode ? listBlock : `<div class="empty" style="padding:44px 12px"><div class="ico">${ICON.check}</div><h3>${tab === 'wrong' ? '还没有错题' : tab === 'fav' ? '还没有收藏' : tab === 'issue' ? '还没有反馈' : '还没有记录'}</h3><p>${tab === 'wrong' ? '做错的题会自动收集到这里。' : tab === 'fav' ? '在题目列表里长按一道题，或进题目页点“☆ 收藏”。' : tab === 'issue' ? '做题时看到题有错，点题号旁边的“?”，选题目/选项/答案/解析。' : '做过题以后，这里会留下记录。'}</p><button class="btn small" data-act="go" data-view="home">回首页</button></div>`}
+  ${items.length ? `<div style="margin-top:16px"><button class="btn primary block" data-act="practiceBook">把这 ${items.length} 道题练一遍</button></div>` : ''}
   `;
 }
 
@@ -3735,6 +3821,28 @@ document.addEventListener('click', e => {
     case 'goBook': S.view = 'book'; S.bookTab = el.dataset.tab || 'wrong'; S.bookCourse = ''; S.modal = null; render(); break;
     case 'bookTab': S.bookTab = el.dataset.t; render(); break;
     case 'bookCourse': S.bookCourse = el.dataset.id || ''; render(); break;
+    case 'bookGroup': S.bookGroup = el.dataset.g === 'flat' ? 'flat' : 'chapter'; render(); break;
+    case 'bookDedupe': S.bookDedupe = !S.bookDedupe; render(); break;
+    case 'bookUnskip': S.bookSkip = []; render(); break;
+    case 'skipQ': {
+      S.bookSkip = S.bookSkip || [];
+      const i = S.bookSkip.indexOf(el.dataset.id);
+      if (i < 0) S.bookSkip.push(el.dataset.id); else S.bookSkip.splice(i, 1);
+      render();
+      toast(i < 0 ? '这道重复题先不看了' : '已恢复这道题');
+      break;
+    }
+    case 'practiceGroup': {
+      const c = getCourse(el.dataset.c); const ch = c && c.chapters.find(x => x.id === el.dataset.ch);
+      if (!ch) break;
+      let arr = ch.questions.filter(q => ((q.st || {}).wrong || 0) > 0);
+      const skip = S.bookSkip || [];
+      arr = arr.filter(q => skip.indexOf(q.id) < 0);
+      if (S.bookDedupe) { const seen = {}; arr = arr.filter(q => { const k = stemKey(q.q) + '|' + String(q.answer || ''); if (seen[k]) return false; seen[k] = 1; return true; }); }
+      if (!arr.length) { toast('这章还没有错题'); break; }
+      startPractice(arr, { title: '错题 · ' + ch.name + ' · ' + arr.length + ' 题', mode: 'book', courseId: c.id, chapterId: ch.id });
+      break;
+    }
     case 'practiceBook': {
       const arr = bookList().map(x => x.q);
       if (!arr.length) { toast('这里还没有题'); break; }
