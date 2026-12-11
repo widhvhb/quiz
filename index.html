@@ -1326,10 +1326,10 @@ const ICON = {
 function render() {
   clearTimeout(S.timer);
   if (S.view !== 'chapter') S.sel = null;
-  if (!GATE.code && !trialActive() && S.view !== 'gate' && S.view !== 'gateCodes' && S.view !== 'trial') { S.gateErr = S.gateErr || '试用结束'; S.view = 'gate'; }
+  if (!GATE.code && S.view !== 'gate' && S.view !== 'gateCodes') { S.gateErr = S.gateErr || '试用结束'; S.view = 'gate'; }
   let html = '';
   if (S.view === 'gate') html = viewGate();
-  else if (S.view === 'trial') html = viewTrial();
+  else if (S.view === 'trial') html = viewGate();
   else if (S.view === 'gateCodes') html = viewGateCodes();
   else if (S.view === 'home') html = viewHome();
   else if (S.view === 'manage') html = viewManage();
@@ -3170,7 +3170,7 @@ function gateErrText(e) {
   if (e === '已过期') return '这个码已到期，需要续费才能继续使用。';
   if (e === '已停用') return '这个码已被停用，联系饼干处理。';
   if (e === '未开始') return '这个码还没到开始日期，到那天再来。';
-  if (e === '试用结束') return '这台设备的 3 天免费试用已经结束，付费 9.9 元开通全期卡才能继续使用。';
+  if (e === '试用结束') return '这台设备还没有专属码，加微信领取后开通全期卡。';
   return '码不对，检查一下有没有少打或多打字符（不区分大小写）。';
 }
 function gateErrHTML() {
@@ -3196,8 +3196,8 @@ function gateErrHTML() {
   if (e === '试用结束') {
     const f = (function () { try { return localStorage.getItem('quiz_trial_at') || '' } catch (x) { return '' } })() || trialFirst();
     return `<div class="card" style="margin-top:16px;padding:18px 18px;border-color:#eccfca">
-      <div style="font-size:16px;font-weight:700;color:#c4553f">3 天免费试用已结束</div>
-      <p style="font-size:13.5px;color:#5b6b7b;line-height:1.85;margin-top:10px">这台设备从 ${esc(f)} 起的 3 天试用已经用完。付费开通全期卡即可继续，加微信说明后会给码。</p>
+      <div style="font-size:16px;font-weight:700;color:#c4553f">还没有专属码</div>
+      <p style="font-size:13.5px;color:#5b6b7b;line-height:1.85;margin-top:10px">先加微信领取专属码，开通全期卡后即可继续使用。</p>
       ${trialPriceHTML()}
       <div style="margin-top:10px;background:#f7f9fb;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:10px">
         <div style="font-size:13px;color:#7b8fa3">微信</div>
@@ -3226,13 +3226,13 @@ function viewGate() {
     <div style="font-size:11.5px;color:#98adc0;margin-top:2px">（by 来一块小饼干）</div>
   </div>
   <div class="card" style="margin-top:26px;padding:18px 16px">
-    <p style="font-size:13px;color:#5b6b7b;line-height:1.7;margin:0 0 14px">私人题库，输入你的专属码进入。没有码加微信 Dahexiangdongliule 找饼干。<br><span style="color:#2f6fb2;font-weight:600">首次打开自动送 3 天试用，试用结束需付费 9.9 元开通全期卡。</span></p>
+    <p style="font-size:13px;color:#5b6b7b;line-height:1.7;margin:0 0 14px">私人题库，输入专属码才能进入。没有码加微信 Dahexiangdongliule 找饼干领取，全期卡 9.9 元、最长 5 年。</p>
     <input class="input" id="gateCode" placeholder="输入专属码" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-align:center;letter-spacing:.1em;font-size:15px" />
     <button class="btn primary block" data-act="gateEnter" style="margin-top:12px">进入</button>
     <div style="font-size:11.5px;color:#98adc0;margin-top:10px;text-align:center">码会记在这台设备上，下次不用再输</div>
     ${S.gateErr ? `<div style="margin-top:10px;font-size:12.5px;color:#c4553f;line-height:1.7">${esc(gateErrText(S.gateErr))}</div>` : ''}
   </div>
-  <div style="text-align:center;margin-top:16px;font-size:12px;color:#98adc0;line-height:1.9">首次打开自动开始 3 天试用<br>试用结束后付费 9.9 元开通全期卡</div>
+  <div style="text-align:center;margin-top:16px;font-size:12px;color:#98adc0;line-height:1.9">需要专属码才能进入<br>全期卡 9.9 元 · 最长 5 年</div>
   <div style="text-align:center;margin-top:10px"><button class="linkbtn" data-act="gateAdmin" style="font-size:12px;color:#98adc0">我是管理员</button></div>`;
 }
 
@@ -3273,7 +3273,7 @@ function trialDaysLeft() {
   const d = Math.round((new Date(t + 'T00:00:00') - new Date(f + 'T00:00:00')) / 86400000);
   return 3 - d;
 }
-function trialActive() { return !GATE.code && trialDaysLeft() >= 1; }
+function trialActive() { return false; }
 function trialBarHTML() { return ''; }
 function trialPriceHTML() {
   return `<div style="margin-top:14px;border:1px solid #e6edf4;border-radius:11px;padding:11px 13px">
@@ -3289,13 +3289,13 @@ function viewTrial() {
   let body = '';
   body = (left < 1 ? `<div style="font-size:15px;font-weight:700;color:#b8832f">3 天试用已用完</div>
       <p style="font-size:12.5px;color:#7b8fa3;line-height:1.8;margin-top:8px">这台设备 ${esc(first)} 开始的免费试用已经结束。付费 9.9 元开通全期卡，加微信说明后会给专属码。</p>`
-    : `<p style="font-size:13px;color:#5b6b7b;line-height:1.75;margin:0">打开就自动开始 3 天试用，不用领码、不用注册。试用期内全部功能都能用，到期后需要付费开通才能继续。</p>
-      <div style="font-size:11.5px;color:#98adc0;margin-top:8px">试用从首次打开这天算起，只记在这台设备上</div>`);
+    : `<p style="font-size:13px;color:#5b6b7b;line-height:1.75;margin:0">凭专属码进入，不用注册。开通后全部功能都能用。</p>
+      <div style="font-size:11.5px;color:#98adc0;margin-top:8px">码会记在这台设备上，下次不用再输</div>`);
   return `
   <div style="padding:52px 6px 0;text-align:center">
     <div class="hero-mark" style="letter-spacing:.24em;font-size:11px;color:#98adc0">Q U I Z · S T A T I O N</div>
-    <div style="font-family:inherit;font-size:28px;font-weight:700;color:#22384d;margin-top:8px;line-height:1.3">3 天免费试用</div>
-    <div style="font-size:11.5px;color:#98adc0;margin-top:4px">打开即自动开始，到期需付费开通</div>
+    <div style="font-family:inherit;font-size:28px;font-weight:700;color:#22384d;margin-top:8px;line-height:1.3">专属码</div>
+    <div style="font-size:11.5px;color:#98adc0;margin-top:4px">凭专属码进入，全期卡 9.9 元</div>
   </div>
   <div class="card" style="margin-top:24px;padding:18px 16px">
     ${body}
@@ -4600,24 +4600,10 @@ document.addEventListener('click', e => {
     }
     case 'gateAdmin': S.modal = { type: 'adminPw' }; render(); break;
     case 'gateErrBack': S.gateErr = ''; render(); break;
-    case 'trialOpen': S.gateErr = ''; S.view = 'trial'; render(); break;
+    case 'trialOpen': S.gateErr = ''; S.view = 'gate'; render(); break;
     case 'trialBack': S.view = 'gate'; render(); break;
     case 'trialToggle': S.trialInput = !S.trialInput; S.gateErr = ''; render(); break;
-    case 'trialClaim': {
-      const t = todayStr();
-      if (!localStorage.getItem('quiz_trial_at') && !localStorage.getItem('quiz_trial_used')) {
-        const code = gateSysCode(t);
-        const name = '试用 · ' + t.slice(5);
-        const item = { code, name, on: true, admin: false, start: t, end: addDays(t, 2) };
-        const list = gateStore(); list.push(item); gateSetStore(list);
-        localStorage.setItem('quiz_trial_at', t);
-        gateSave({ code, name, at: Date.now() });
-        S.view = 'home'; S.gateErr = ''; S.page = 'home';
-        render();
-        toast('领取成功，3 天试用从现在开始');
-      } else { S.trialInput = false; render(); }
-      break;
-    }
+    case 'trialClaim': toast('自助试用已关闭，请加微信领取专属码'); break;
     case 'copyWx': {
       const t = 'Dahexiangdongliule';
       try { navigator.clipboard.writeText(t); } catch (e) {}
@@ -4629,7 +4615,7 @@ document.addEventListener('click', e => {
       try { localStorage.removeItem('quiz_trial_used'); localStorage.removeItem('quiz_trial_at'); } catch (e) {}
       toast('已清掉本机的用码/试用记录，现在可以重新输 3 天试用码'); render(); break;
     }
-    case 'gateBack': S.view = GATE.code ? 'home' : 'trial'; S.modal = null; render(); break;
+    case 'gateBack': S.view = GATE.code ? 'home' : 'gate'; S.modal = null; render(); break;
     case 'gateToggle': {
       const code = el.dataset.code;
       const all = gateAllCodes();
@@ -4674,7 +4660,7 @@ document.addEventListener('click', e => {
       localStorage.removeItem('quiz_gate_v1');
       GATE = { code: '', name: '', at: 0 };
       if (S.covers) S.covers = null;
-      S.view = 'trial'; S.modal = null; render();
+      S.view = 'gate'; S.modal = null; render();
       toast('已退出这台设备');
       break;
     }
@@ -5634,7 +5620,7 @@ document.addEventListener('keydown', e => {
 (async () => {
   await IDB.init();
   await IDB.loadAll();
-  if (!GATE.code) { trialFirst(); S.view = trialActive() ? 'home' : 'gate'; if (!trialActive()) S.gateErr = '试用结束'; }
+  if (!GATE.code) { S.view = 'gate'; S.gateErr = S.gateErr || '需要专属码，加微信领取'; }
   if (GATE.code) {
     const r = gateOK(GATE.code);
     if (!r || r.__fail) {
@@ -5642,7 +5628,7 @@ document.addEventListener('keydown', e => {
       const nm = String(GATE.name || '');
       localStorage.removeItem('quiz_gate_v1');
       GATE = { code: '', name: '', at: 0 };
-      S.gateErr = lab === '已停用' ? '已停用' : (/^试用/.test(nm) ? '试用结束' : '已过期');
+      S.gateErr = lab === '已停用' ? '已停用' : '已过期';
       S.view = 'gate';
       setTimeout(() => toast('这个码已到期或已停用，请联系饼干'), 400);
     }
@@ -5671,8 +5657,7 @@ document.addEventListener('keydown', e => {
       const nm = String(GATE.name || '');
       localStorage.removeItem('quiz_gate_v1');
       GATE = { code: '', name: '', at: 0 };
-      S.view = 'trial'; S.modal = null;
-      S.gateErr = lab === '已停用' ? '已停用' : (/^试用/.test(nm) ? '试用结束' : '已过期');
+      S.gateErr = lab === '已停用' ? '已停用' : '已过期';
       S.view = 'gate';
       render();
       toast('这个码已到期或已停用，请联系饼干');
